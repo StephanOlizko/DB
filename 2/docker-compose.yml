@@ -1,0 +1,29 @@
+name: warehouse
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-bookworm
+    environment:
+      POSTGRES_USER: warehouse
+      POSTGRES_PASSWORD: warehouse
+      POSTGRES_DB: warehouse
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./oltp/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro,Z
+      - pgdata:/var/lib/postgresql/data
+
+  clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_USER: warehouse
+      CLICKHOUSE_PASSWORD: warehouse
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - chdata:/var/lib/clickhouse
+
+volumes:
+  pgdata:
+  chdata:

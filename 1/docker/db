@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+#
+# Управление учебными базами. Одновременно работает только одна.
+#
+#   ./db build [pg|ch]   собрать образы (данные запекаются внутрь)
+#   ./db pg              поднять PostgreSQL   (блоки 1-6)
+#   ./db ch              поднять ClickHouse   (блоки 7-8)
+#   ./db stop            остановить всё
+#   ./db status          что сейчас запущено
+#   ./db psql            psql внутри контейнера
+#   ./db client          clickhouse-client внутри контейнера
+#   ./db reset           пересоздать контейнер (вернуть данные в исходное состояние)
+#   ./db logs [pg|ch]    логи
+#
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+[ -f .env ] && set -a && . ./.env && set +a || true
+DB_PASSWORD="${DB_PASSWORD:-itmo2026}"
+PG_DB="${PG_DB:-retail}"
+
+if docker compose version >/dev/null 2>&1; then
+    DC="docker compose"
+elif command -v docker-compose >/dev/null 2>&1; then
+    DC="docker-compose"
+else
+    echo "Нужен docker compose" >&2; exit 1
+fi
+
+# Гасим соседнюю базу, чтобы две СУБД не делили 1.8 ГБ RAM
+stop_others() {
+    local keep="$1"
+    for p in pg ch; do
+        [ "$p" = "$keep" ] && continue
+        $DC --profile "$p" down --remove-orphans >/dev/null 2>&1 || true
+    done
+}
+
+wait_healthy() {
+    local name="$1" tries="${2:-60}"
+    for i in $(seq 1 "$tries"); do
+        case "$(docker inspect -f '{{.State.Health.Status}}' "$name" 2>/dev/null || echo none)" in
+            healthy) echo "  готово за ${i}s"; return 0 ;;
+            unhealthy) echo "  контейнер нездоров, смотрите ./db logs" >&2; return 1 ;;
+        esac
+        sleep 1
+    done
+    echo "  не дождались healthy за ${tries}s — проверьте ./db logs" >&2
+    return 1
+}
+
+case "${1:-}" in
+    build)
+        case "${2:-all}" in
+            pg)  $DC --profile pg build ;;
+            ch)  $DC --profile ch build ;;
+            all) $DC --profile pg build && $DC --profile ch build ;;
+            *)   echo "build pg|ch|all" >&2; exit 1 ;;
+        esac
+        ;;
+
+    pg|postgres)
+        stop_others pg
+        $DC --profile pg up -d
+        wait_healthy itmo-pg
+        echo "PostgreSQL: localhost:5432  db=${PG_DB}  user=postgres  password=${DB_PASSWORD}"
+        ;;
+
+    ch|clickhouse)
+        stop_others ch
+        $DC --profile ch up -d
+        wait_healthy itmo-ch
+        echo "ClickHouse: HTTP localhost:8123, native localhost:9000"
+        echo "            db=retail_analytics  user=default  password=${DB_PASSWORD}"
+        ;;
+
+    stop|down)
+        $DC --profile pg --profile ch down --remove-orphans
+        echo "Остановлено."
+        ;;
+
+    status)
+        docker ps --filter "name=itmo-" \
+            --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+        echo
+        docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}" \
+            $(docker ps -q --filter "name=itmo-") 2>/dev/null || true
+        ;;
+
+    psql)
+        shift || true
+        docker exec -it itmo-pg psql -U postgres -d "$PG_DB" "$@"
+        ;;
+
+    client|ch-client)
+        shift || true
+        docker exec -it itmo-ch clickhouse-client \
+            --password "$DB_PASSWORD" --database retail_analytics "$@"
+        ;;
+
+    reset)
+        # Данные лежат в слое образа, поэтому пересоздание контейнера
+        # возвращает базу ровно в то состояние, что было после сборки.
+        running=""
+        docker ps --filter "name=itmo-pg" --format '{{.Names}}' | grep -q . && running=pg
+        docker ps --filter "name=itmo-ch" --format '{{.Names}}' | grep -q . && running=ch
+        if [ -z "$running" ]; then echo "Ничего не запущено."; exit 0; fi
+        $DC --profile "$running" down
+        $DC --profile "$running" up -d
+        [ "$running" = pg ] && wait_healthy itmo-pg || wait_healthy itmo-ch
+        echo "База возвращена в исходное состояние."
+        ;;
+
+    logs)
+        case "${2:-}" in
+            pg) docker logs -f --tail 100 itmo-pg ;;
+            ch) docker exec itmo-ch tail -f -n 100 /var/log/clickhouse-server/clickhouse-server.err.log ;;
+            *)  docker ps --filter "name=itmo-" --format '{{.Names}}' | head -1 | xargs -r docker logs --tail 100 ;;
+        esac
+        ;;
+
+    *)
+        sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'
+        ;;
+esac

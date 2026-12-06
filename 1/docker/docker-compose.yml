@@ -1,0 +1,80 @@
+name: itmo-db
+
+# Базы намеренно разведены по профилям: одновременно поднимается только одна.
+# `docker compose up` без профиля не запустит ничего — это защита от того,
+# чтобы случайно занять на VPS память сразу двумя СУБД.
+#
+# Запуск: ./db pg   (блоки 1-6)
+#         ./db ch   (блоки 7-8)
+
+services:
+  postgres:
+    profiles: ["pg"]
+    build:
+      context: .
+      dockerfile: postgres/Dockerfile
+      args:
+        DB_PASSWORD: ${DB_PASSWORD:-itmo2026}
+        DB_NAME: ${PG_DB:-retail}
+    image: itmo-pg:1.0
+    container_name: itmo-pg
+    restart: unless-stopped
+
+    # По умолчанию слушаем только localhost: наружу базу открывает
+    # либо SSH-туннель, либо явная смена BIND_ADDR + правило firewall.
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:5432:5432"
+
+    # Мягкие лимиты: реальное потребление ~15-60 МБ, потолок оставлен с запасом
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${PG_DB:-retail}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  clickhouse:
+    profiles: ["ch"]
+    build:
+      context: .
+      dockerfile: clickhouse/Dockerfile
+      args:
+        DB_PASSWORD: ${DB_PASSWORD:-itmo2026}
+    image: itmo-ch:1.0
+    container_name: itmo-ch
+    restart: unless-stopped
+
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:8123:8123"   # HTTP (DBeaver, curl)
+      - "${BIND_ADDR:-127.0.0.1}:9000:9000"   # native (clickhouse-client)
+
+    # ClickHouse в простое занимает ~115 МБ; внутренний потолок 512 МБ
+    # задан в config.d/low-memory.xml, здесь дублируем на уровне cgroup.
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 0.8
+
+    # Штатное требование ClickHouse к лимиту дескрипторов
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

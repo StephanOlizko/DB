@@ -1,0 +1,65 @@
+<clickhouse>
+    <!--
+      По умолчанию ClickHouse считает потолок памяти как 90% от RAM хоста.
+      На машине с 1.8 ГБ это ~1.6 ГБ, чего достаточно, чтобы OOM-killer
+      выбрал жертвой соседние контейнеры. Фиксируем жёстко.
+    -->
+    <max_server_memory_usage>536870912</max_server_memory_usage>
+    <max_server_memory_usage_to_ram_ratio>0.3</max_server_memory_usage_to_ram_ratio>
+
+    <!-- Кеши: дефолтные 5 ГБ на mark_cache здесь неуместны -->
+    <mark_cache_size>67108864</mark_cache_size>
+    <uncompressed_cache_size>0</uncompressed_cache_size>
+    <index_mark_cache_size>16777216</index_mark_cache_size>
+    <index_uncompressed_cache_size>0</index_uncompressed_cache_size>
+    <compiled_expression_cache_size>0</compiled_expression_cache_size>
+
+    <!--
+      Пулы потоков намеренно НЕ трогаем. В 25.8 переопределение
+      max_thread_pool_size, background_pool_size и
+      background_merges_mutations_concurrency_ratio через config.d
+      приводит к зависанию сервера на старте (проверено).
+      Нагрузку на единственное ядро ограничиваем через `cpus` в compose —
+      это безопаснее и работает на уровне cgroup.
+      Ниже — только те параметры, что проверены на этой версии.
+    -->
+    <background_schedule_pool_size>8</background_schedule_pool_size>
+    <background_common_pool_size>2</background_common_pool_size>
+    <max_concurrent_queries>16</max_concurrent_queries>
+
+    <listen_host>0.0.0.0</listen_host>
+
+    <!--
+      Системные логи — главный источник роста диска у простаивающего
+      ClickHouse. Шумные отключаем полностью, query_log оставляем
+      (полезно разбирать собственные запросы) но с TTL на 3 дня.
+      TTL задаём отдельным элементом: если указать <engine>, он конфликтует
+      с <partition_by> из базового config.xml (BAD_ARGUMENTS).
+    -->
+    <trace_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <query_thread_log remove="1"/>
+    <part_log remove="1"/>
+    <session_log remove="1"/>
+    <text_log remove="1"/>
+    <crash_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <opentelemetry_span_log remove="1"/>
+    <backup_log remove="1"/>
+    <blob_storage_log remove="1"/>
+    <error_log remove="1"/>
+    <latency_log remove="1"/>
+    <query_metric_log remove="1"/>
+
+    <query_log>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+    </query_log>
+
+    <logger>
+        <level>warning</level>
+        <size>50M</size>
+        <count>2</count>
+    </logger>
+</clickhouse>
