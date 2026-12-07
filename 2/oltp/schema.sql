@@ -81,8 +81,7 @@ CREATE TABLE transfers (
     modified_at       timestamp NOT NULL DEFAULT now()
 );
 
--- Журнал движений. Документ задан парой (doc_type, doc_id) без FK,
--- qty и price без проверок: контроль качества выполняет ETL.
+-- doc_type + doc_id без FK, qty и price без проверок: их ловит ETL
 
 CREATE TABLE stock_movements (
     id            bigserial PRIMARY KEY,
@@ -113,7 +112,7 @@ CREATE INDEX ON stock_movements (moved_at);
 CREATE INDEX ON stock_movements (product_id);
 CREATE INDEX ON receipts (modified_at);
 
--- modified_at обновляется при любом изменении строки
+-- триггер обновляет modified_at при UPDATE
 
 CREATE FUNCTION set_modified_at() RETURNS trigger AS $$
 BEGIN

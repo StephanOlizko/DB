@@ -1,6 +1,5 @@
--- Загрузка фактов: все движения батча, кроме попавших в карантин.
--- ASOF JOIN подбирает версию товара, действовавшую в момент записи движения в источник.
--- Товара нет в измерении: product_sk = 0. Движение без поставщика: supplier_id = 0.
+-- движения батча кроме карантина.
+-- ASOF JOIN: версия товара на момент записи движения в источник
 INSERT INTO dwh.fact_movement
 SELECT m.source_id,
        m.moved_at,
@@ -26,6 +25,5 @@ WHERE m.batch_id = {batch_id:UInt32}
                           WHERE batch_id = {batch_id:UInt32} AND source_table = 'stock_movements')
 ;
 
--- Слияние кусков в партициях, куда пришли новые строки: старые версии строк удаляются
--- физически, и FINAL в запросах перестает стоить времени. Нетронутые партиции пропускаются.
+-- сливаем куски в затронутых месяцах: дубли пропадают, FINAL становится быстрым
 OPTIMIZE TABLE dwh.fact_movement FINAL SETTINGS optimize_skip_merged_partitions = 1

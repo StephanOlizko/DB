@@ -1,10 +1,8 @@
--- DWH: звезда. Факт движений и измерения.
--- В каждом измерении есть строка с ключом 0 для неизвестных значений.
+-- звезда. ключ 0 в измерениях = неизвестное значение
 
 CREATE DATABASE dwh;
 
--- Товар с историей (SCD2): версии только дописываются.
--- product_sk = product_id * 1000 + номер версии.
+-- товар с версиями (SCD2): product_sk = product_id * 1000 + номер версии
 CREATE TABLE dwh.dim_product (
     product_sk UInt64,
     product_id UInt32,
@@ -24,7 +22,7 @@ SELECT *,
        next_from = 0 AS is_current
 FROM dwh.dim_product;
 
--- Поставщик и склад без истории (SCD1): остается последняя версия строки.
+-- поставщик и склад без истории (SCD1): остается последняя строка
 CREATE TABLE dwh.dim_supplier (
     supplier_id        UInt32,
     name               String,
@@ -58,10 +56,8 @@ SELECT d, toYear(d), toQuarter(d), toMonth(d),
        toDayOfWeek(d), toDayOfWeek(d) >= 6
 FROM (SELECT toDate('2020-01-01') + number AS d FROM numbers(5844));
 
--- Факт: одна строка на одно движение одного товара.
--- ReplacingMergeTree: повторная загрузка движения заменяет строку, а не дублирует ее.
--- ORDER BY: запросы фильтруют и группируют по складу, товару и времени.
--- PARTITION BY: запросы за период читают только нужные месяцы.
+-- одна строка на движение. повторная загрузка заменяет строку, а не дублирует.
+-- ORDER BY под запросы по складу и товару, movement_id в конце для уникальности
 CREATE TABLE dwh.fact_movement (
     movement_id        UInt64,
     moved_at           DateTime,

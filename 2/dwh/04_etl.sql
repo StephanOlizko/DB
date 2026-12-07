@@ -1,9 +1,6 @@
--- Служебные таблицы ETL.
-
 CREATE DATABASE etl;
 
--- Журнал запусков. Строка батча пишется дважды (running, затем итог),
--- остается последняя. watermark: до какого modified_at источник уже прочитан.
+-- у батча две записи (running и итог), остается последняя
 CREATE TABLE etl.batch_log (
     batch_id      UInt32,
     started_at    DateTime,
@@ -17,8 +14,7 @@ CREATE TABLE etl.batch_log (
     logged_at     DateTime64(6) DEFAULT now64(6)
 ) ENGINE = ReplacingMergeTree(logged_at) ORDER BY batch_id;
 
--- Карантин: строки, не прошедшие контроль качества.
--- Одна запись на строку источника, повторная проверка ее обновляет.
+-- одна запись на строку источника
 CREATE TABLE etl.quarantine (
     batch_id     UInt32,
     source_table LowCardinality(String),

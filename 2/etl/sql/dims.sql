@@ -1,4 +1,4 @@
--- Товары с ошибками уходят в карантин
+-- плохие товары в карантин
 INSERT INTO etl.quarantine
 SELECT batch_id, 'products', source_id,
        multiIf(name = '', 'пустое название', price <= 0, 'некорректная цена', '') AS reason,
@@ -7,8 +7,8 @@ SELECT batch_id, 'products', source_id,
 FROM stg.products
 WHERE batch_id = {batch_id:UInt32} AND reason != '';
 
--- SCD2: новая версия товара дописывается, только если изменились
--- название, категория или цена. Первая версия действует с начала времен.
+-- новая версия товара, только если поменялись название, категория или цена.
+-- первая версия с 1970, чтобы ее нашли старые движения
 INSERT INTO dwh.dim_product
 SELECT s.source_id * 1000 + d.versions + 1,
        s.source_id, s.sku, s.name, s.category, s.price,
@@ -25,7 +25,7 @@ WHERE s.batch_id = {batch_id:UInt32}
   AND s.name != '' AND s.price > 0
   AND (d.versions = 0 OR (s.name, s.category, s.price) != d.last);
 
--- SCD1: новая строка заменяет старую по ключу
+-- поставщик и склад просто перезаписываются
 INSERT INTO dwh.dim_supplier
 SELECT source_id, name, city, source_modified_at
 FROM stg.suppliers

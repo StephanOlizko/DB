@@ -1,7 +1,5 @@
-"""Сравнение времени одинаковых аналитических запросов в PostgreSQL и ClickHouse.
-
-Запуск: python bench/bench.py   (результат печатается и сохраняется в bench/results.md)
-Каждый запрос выполняется RUNS раз, берется медиана.
+"""Одни и те же запросы в PostgreSQL и ClickHouse, медиана из RUNS запусков.
+Результат пишется в bench/results.md.
 """
 import os
 import statistics
@@ -14,7 +12,7 @@ import psycopg
 RUNS = 5
 PG_DSN = os.environ.get("PG_DSN", "postgresql://warehouse:warehouse@localhost:5432/warehouse")
 
-# название: (PostgreSQL по OLTP-таблицам, ClickHouse по факту DWH, ClickHouse по витрине или None)
+# (PostgreSQL, ClickHouse по факту, ClickHouse по витрине или None)
 QUERIES = {
     "1. Оборот по месяцам и типам движений": (
         """SELECT date_trunc('month', moved_at), movement_type, count(*), sum(qty), sum(qty * price)

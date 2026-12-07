@@ -1,6 +1,6 @@
--- Витрины пересчитываются целиком из DWH и атомарно подменяют старые.
+-- витрины считаются заново и подменяют старые через EXCHANGE
 
--- Оборот: день x склад x товар
+-- оборот
 DROP TABLE IF EXISTS mart.turnover_daily_new;
 CREATE TABLE mart.turnover_daily_new AS mart.turnover_daily;
 
@@ -20,9 +20,7 @@ GROUP BY date, warehouse_id, product_id;
 EXCHANGE TABLES mart.turnover_daily AND mart.turnover_daily_new;
 DROP TABLE mart.turnover_daily_new;
 
--- Остатки: строка на каждый день от первого движения пары склад-товар.
--- Остаток на конец дня = накопленная сумма изменений.
--- Запас в днях = остаток / средняя отгрузка за последние 30 дней.
+-- остатки: сетка из всех дней, остаток = накопленная сумма изменений
 DROP TABLE IF EXISTS mart.stock_daily_new;
 CREATE TABLE mart.stock_daily_new AS mart.stock_daily;
 

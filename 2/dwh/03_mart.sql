@@ -1,4 +1,4 @@
--- Витрины: готовые итоги с зерном день x склад x товар.
+-- витрины: строка на день x склад x товар
 
 CREATE DATABASE mart;
 
@@ -18,7 +18,7 @@ CREATE TABLE mart.turnover_daily (
 PARTITION BY toYYYYMM(date)
 ORDER BY (warehouse_id, product_id, date);
 
--- Строка есть на каждый день, даже если движений не было
+-- строка на каждый день, даже без движений
 CREATE TABLE mart.stock_daily (
     date            Date,
     warehouse_id    UInt32,

@@ -1,9 +1,9 @@
-"""ETL: Postgres (склад) -> ClickHouse.
+"""ETL: Postgres -> ClickHouse.
 
-  etl.py setup  пересоздать базы ClickHouse (stg, dwh, mart, etl)
-  etl.py run    один запуск загрузки
+  etl.py setup  пересоздать базы ClickHouse
+  etl.py run    один запуск
 
-ETL_FAIL_AFTER=extract|dims|quality|facts|marts имитирует сбой после шага.
+ETL_FAIL_AFTER=<шаг> роняет ETL после шага, для теста сбоя.
 """
 import os
 import sys
@@ -13,7 +13,7 @@ from pathlib import Path
 import clickhouse_connect
 import psycopg
 
-# обе базы хранят время в UTC, драйвер не должен сдвигать его на местный пояс
+# время везде в UTC
 os.environ["TZ"] = "UTC"
 time.tzset()
 
@@ -21,7 +21,7 @@ ROOT = Path(__file__).parent.parent
 PG_DSN = os.environ.get("PG_DSN", "postgresql://warehouse:warehouse@localhost:5432/warehouse")
 STEPS = ["dims", "quality", "facts", "marts"]
 
-# Что забираем из источника. Колонки идут в порядке колонок stg-таблицы.
+# колонки в порядке колонок stg
 EXTRACT = {
     "products": """
         SELECT p.id, p.sku, p.name, c.name, p.price,
@@ -29,7 +29,7 @@ EXTRACT = {
         FROM products p JOIN categories c ON c.id = p.category_id""",
     "suppliers": "SELECT id, name, city, modified_at FROM suppliers",
     "warehouses": "SELECT id, name, city, opened_at, modified_at FROM warehouses",
-    # поставщик и признак существования документа определяются сразу в источнике
+    # поставщика и наличие документа берем сразу в источнике
     "stock_movements": """
         SELECT m.id, m.product_id, m.warehouse_id, m.movement_type, m.qty, m.price, m.moved_at,
                m.doc_type, m.doc_id, r.supplier_id,
@@ -75,7 +75,6 @@ def log(ch, batch_id, started_at, status, watermark, rows_read=0, rows_loaded=0,
 
 
 def extract(pg, ch, batch_id, lo, hi, extracted_at):
-    """Читает из источника строки, измененные в окне (lo, hi], и кладет их в staging."""
     total = 0
     for table, query in EXTRACT.items():
         count = 0
@@ -97,11 +96,11 @@ def fail_point(step):
 def run():
     ch = connect()
     batch_id = ch.command("SELECT max(batch_id) + 1 FROM etl.batch_log")
-    # читаем с того места, где закончил последний успешный батч
+    # окно начинается с watermark последнего успешного батча
     lo = ch.query("SELECT max(watermark) FROM etl.batch_log FINAL WHERE status = 'success'").first_row[0]
     started_at = ch.query("SELECT now()").first_row[0]
 
-    # один снимок источника на весь батч
+    # один снимок базы на весь батч
     with psycopg.connect(PG_DSN) as pg:
         pg.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         hi = pg.execute("SELECT now()::timestamp").fetchone()[0]
@@ -115,7 +114,7 @@ def run():
                 run_sql(ch, ROOT / "etl" / "sql" / f"{step}.sql", batch_id=batch_id)
                 fail_point(step)
         except Exception as e:
-            # watermark не сдвигается: следующий запуск прочитает то же окно заново
+            # watermark не двигаем, следующий запуск прочитает то же окно
             log(ch, batch_id, started_at, "failed", lo, rows_read, error=str(e))
             print(f"batch {batch_id}: FAILED: {e}")
             sys.exit(1)

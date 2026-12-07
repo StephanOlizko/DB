@@ -16,7 +16,7 @@ import psycopg
 
 DSN = os.environ.get("PG_DSN", "postgresql://warehouse:warehouse@localhost:5432/warehouse")
 
-# категория: (месяц пика спроса или None, товары)
+# категория: (месяц пика спроса, товары)
 CATEGORIES = {
     "Молочные продукты": (None, ["Молоко", "Кефир", "Сметана", "Творог", "Йогурт"]),
     "Напитки": (7, ["Вода", "Сок", "Лимонад", "Квас", "Морс"]),
@@ -39,7 +39,7 @@ PEAKS = {i: peak for i, (peak, _) in enumerate(CATEGORIES.values(), 1)}
 ITEMS = [(item, cat) for cat, (_, items) in enumerate(CATEGORIES.values(), 1) for item in items]
 MONTH_FACTOR = [0.9, 0.85, 0.95, 1.0, 1.05, 1.1, 1.0, 1.0, 1.05, 1.1, 1.2, 1.4]
 
-# порядок важен для внешних ключей
+# порядок важен для FK
 COLS = {
     "receipts": "id, supplier_id, warehouse_id, received_at",
     "receipt_items": "receipt_id, product_id, qty, price",
@@ -51,8 +51,6 @@ COLS = {
 
 
 class State:
-    """Все, что генератору нужно помнить между операциями."""
-
     def __init__(self):
         self.products = {}             # id -> [цена, месяц пика]
         self.suppliers = []
@@ -78,7 +76,7 @@ def make_product(i, rng):
 
 
 def popularity(product_id):
-    # немного ходовых товаров и длинный хвост редких
+    # мало ходовых товаров, много редких
     return 1 / (1 + product_id * 7919 % 499) ** 0.7
 
 
@@ -87,7 +85,7 @@ def season(peak, month):
 
 
 def supplier_factor(supplier_id):
-    # у каждого поставщика свой уровень цен: от 0.90 до 1.10
+    # у поставщика свой уровень цен, 0.9-1.1
     return 0.9 + supplier_id * 37 % 21 / 100
 
 
@@ -107,7 +105,7 @@ def gen_day(rng, day, st, scale):
     times = sorted(start + timedelta(seconds=rng.randrange(12 * 3600)) for _ in kinds)
     moves = st.out["stock_movements"]
 
-    # события идут по времени, поэтому остаток никогда не уходит в минус
+    # события по времени, поэтому остаток не уходит в минус
     for t, kind in zip(times, kinds):
         wh = rng.choice(st.warehouses)
 
@@ -197,7 +195,7 @@ def init(args):
         for n in range(args.days):
             day = start + timedelta(days=n)
             if day.day == 1 and n:
-                # раз в месяц у части товаров меняется цена
+                # раз в месяц часть цен меняется
                 for p in st.products.values():
                     if rng.random() < 0.3:
                         p[0] = round(p[0] * rng.uniform(0.97, 1.06), 2)
@@ -229,7 +227,6 @@ def load_state(cur):
 
 
 def change_attributes(cur, st, rng):
-    """Новые товары и правки существующих справочников."""
     ids = list(st.products)
     for i in range(max(ids) + 1, max(ids) + 4):
         product = make_product(i, rng)
@@ -247,7 +244,7 @@ def change_attributes(cur, st, rng):
 
     cur.execute("UPDATE suppliers SET city = %s WHERE id = %s", (rng.choice(CITIES), rng.choice(st.suppliers)))
 
-    # исправление цены задним числом в нескольких старых движениях
+    # правим цену в нескольких старых движениях
     last = cur.execute("SELECT max(id) FROM stock_movements").fetchone()[0]
     cur.execute("UPDATE stock_movements SET price = round(price * 1.02, 2) WHERE id = ANY(%s) AND price > 0",
                 (rng.sample(range(last - 5000, last - 100), 5),))
@@ -276,7 +273,7 @@ def increment(args):
 
 
 def dirty(args):
-    """Некорректные движения: копии последнего поступления с одной ошибкой в каждой."""
+    # копии последнего поступления, в каждой одна ошибка
     with psycopg.connect(DSN) as conn, conn.cursor() as cur:
         p, wh, qty, price, t, doc = cur.execute(
             "SELECT product_id, warehouse_id, qty, price, moved_at, doc_id FROM stock_movements "
